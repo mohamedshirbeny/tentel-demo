@@ -222,14 +222,25 @@ if (renderer) {
   wall(T, 16, -9, 8);
   wall(T, 16, 9, 8);
   wall(18, T, 0, 16);
-  // interior wall at z=6 with two 1.4 m doorways
-  wall(3.6, T, -7.2, 6, M.wallIn);
-  wall(8.8, T, 0.4, 6, M.wallIn);
-  wall(2.8, T, 7.6, 6, M.wallIn);
-  box(1.4, H - 2.4, T, M.wallIn, -4.7, 2.4 + (H - 2.4) / 2, 6);
-  box(1.4, H - 2.4, T, M.wallIn, 5.5, 2.4 + (H - 2.4) / 2, 6);
-  // wall between offices and the server room
-  wall(T, 10, 2, 11, M.wallIn);
+  // interior wall at z=6 with two 1.8 m doorways
+  wall(3.4, T, -7.3, 6, M.wallIn);
+  wall(8.4, T, 0.4, 6, M.wallIn);
+  wall(2.6, T, 7.7, 6, M.wallIn);
+  box(1.8, H - 2.4, T, M.wallIn, -4.7, 2.4 + (H - 2.4) / 2, 6);
+  box(1.8, H - 2.4, T, M.wallIn, 5.5, 2.4 + (H - 2.4) / 2, 6);
+  for (const dx of [-4.7, 5.5]) {
+    // door frames, so the openings read as doors and not as gaps in a wall
+    box(0.09, 2.4, 0.34, M.metal, dx - 0.94, 1.2, 6);
+    box(0.09, 2.4, 0.34, M.metal, dx + 0.94, 1.2, 6);
+    box(1.97, 0.09, 0.34, M.metal, dx, 2.4, 6);
+  }
+  // wall between the offices and the server room, with a 1.8 m doorway at z=10.5
+  wall(T, 3.6, 2, 7.8, M.wallIn);
+  wall(T, 4.6, 2, 13.7, M.wallIn);
+  box(T, H - 2.4, 1.8, M.wallIn, 2, 2.4 + (H - 2.4) / 2, 10.5);
+  box(0.34, 2.4, 0.09, M.metal, 2, 1.2, 9.56);
+  box(0.34, 2.4, 0.09, M.metal, 2, 1.2, 11.44);
+  box(0.34, 0.09, 1.97, M.metal, 2, 2.4, 10.5);
   // interior lining on the inside faces of the shell
   box(7.7, H, 0.05, M.wallIn, -5.15, H / 2, 0.16);
   box(7.7, H, 0.05, M.wallIn, 5.15, H / 2, 0.16);
@@ -281,7 +292,7 @@ if (renderer) {
   box(0.22, 0.5, 0.22, M.metal, -3.3, 1.35, 3.0);                  // desk lamp stem
   box(0.4, 0.22, 0.4, M.lamp, -3.3, 1.66, 3.0);
   const sign2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.81), M.sign);
-  sign2.position.set(-4, 2.55, 5.84);
+  sign2.position.set(-4, 2.95, 5.84);
   sign2.rotation.y = Math.PI;
   world.add(sign2);
   box(2.4, 0.42, 0.65, M.wood, 3.6, 0.24, 2.2, { collide: true });
@@ -315,8 +326,8 @@ if (renderer) {
     box(0.92, 2.15, 0.85, M.rack, rx, 1.1, 15.0, { collide: true });
     box(1.0, 0.07, 0.93, M.dark, rx, 2.2, 15.0);
   }
-  box(0.16, 0.55, 1.7, M.dark, 2.2, 1.9, 10.6);
-  box(0.06, 0.4, 1.6, M.rack, 2.3, 1.9, 10.6);
+  box(0.16, 0.55, 1.7, M.dark, 2.2, 1.9, 13.4);
+  box(0.06, 0.4, 1.6, M.rack, 2.3, 1.9, 13.4);
   box(0.9, 1.9, 0.7, M.metal, 8.2, 0.95, 9.6, { collide: true });
   box(0.86, 1.6, 0.03, M.dark, 7.82, 1.05, 9.6);
   box(0.12, 0.1, 8.6, M.metal, 3.4, 3.0, 11.2);
@@ -563,12 +574,83 @@ if (renderer) {
   }
 
   /* --------------------------------------------------------------- physics */
+  /* The visitor is a circle of radius R and every wall is a box. Movement is
+     applied in small sub-steps, then the circle is pushed out of any box it
+     overlaps. That lets someone slide along a wall and round a door jamb
+     instead of catching on a corner, and it makes a doorway of 1.8 m easy to
+     walk through. */
   const R = 0.34;
-  function blocked(x, z) {
+  const LIMIT = { x0: -13, x1: 13, z0: -13.4, z1: 15.3 };
+
+  function pushOut(p) {
+    let hit = false;
     for (const c of colliders) {
-      if (Math.abs(x - c.x) < c.hw + R && Math.abs(z - c.z) < c.hd + R) return true;
+      const minX = c.x - c.hw, maxX = c.x + c.hw;
+      const minZ = c.z - c.hd, maxZ = c.z + c.hd;
+      const qx = Math.max(minX, Math.min(p.x, maxX));
+      const qz = Math.max(minZ, Math.min(p.z, maxZ));
+      const dx = p.x - qx, dz = p.z - qz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= R * R) continue;
+      hit = true;
+      if (d2 > 1e-8) {
+        const d = Math.sqrt(d2), k = (R - d) / d;
+        p.x += dx * k;
+        p.z += dz * k;
+      } else {
+        // centre inside the box: leave by the shortest way
+        const pen = [p.x - minX, maxX - p.x, p.z - minZ, maxZ - p.z];
+        const m = Math.min(pen[0], pen[1], pen[2], pen[3]);
+        if (m === pen[0]) p.x = minX - R;
+        else if (m === pen[1]) p.x = maxX + R;
+        else if (m === pen[2]) p.z = minZ - R;
+        else p.z = maxZ + R;
+      }
     }
-    return false;
+    return hit;
+  }
+
+  function blocked(x, z) {
+    const p = { x, z };
+    for (let i = 0; i < 3; i++) if (!pushOut(p)) break;
+    return Math.abs(p.x - x) > 1e-6 || Math.abs(p.z - z) > 1e-6;
+  }
+
+  /* Nearest free spot within `reach`, used only when a position is already
+     inside geometry. The search radius is capped so it can never jump a wall. */
+  function freeSpot(x, z, reach) {
+    if (!blocked(x, z)) return { x, z };
+    const cap = reach || 1.4;
+    for (let r = 0.15; r <= cap; r += 0.15) {
+      for (let a = 0; a < 24; a++) {
+        const ang = (a / 24) * Math.PI * 2;
+        const nx = x + Math.cos(ang) * r, nz = z + Math.sin(ang) * r;
+        if (!blocked(nx, nz)) return { x: nx, z: nz };
+      }
+    }
+    return null;
+  }
+
+  /* stuck escape: the last position known to be clear, restored if the visitor
+     ever ends up inside a wall */
+  const safe = { x: player.x, z: player.z };
+  let escapes = 0;
+
+  function settle() {
+    if (!blocked(player.x, player.z)) {
+      safe.x = player.x;
+      safe.z = player.z;
+      return;
+    }
+    escapes++;
+    const spot = freeSpot(player.x, player.z, 1.4);
+    if (spot) {
+      player.x = spot.x;
+      player.z = spot.z;
+    } else {
+      player.x = safe.x;
+      player.z = safe.z;
+    }
   }
 
   let moving = 0;
@@ -590,11 +672,16 @@ if (renderer) {
     const dx = (-sin * fz + cos * fx) * speed;
     const dz = (-cos * fz - sin * fx) * speed;
 
-    const nx = player.x + dx, nz = player.z + dz;
-    if (!blocked(nx, player.z)) player.x = nx;
-    if (!blocked(player.x, nz)) player.z = nz;
-    player.x = Math.max(-13, Math.min(13, player.x));
-    player.z = Math.max(-13.4, Math.min(15.3, player.z));
+    // sub-steps: one frame of walking can never be longer than a wall is thick
+    const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.08));
+    for (let i = 0; i < steps; i++) {
+      player.x += dx / steps;
+      player.z += dz / steps;
+      for (let k = 0; k < 3; k++) if (!pushOut(player)) break;
+    }
+    player.x = Math.max(LIMIT.x0, Math.min(LIMIT.x1, player.x));
+    player.z = Math.max(LIMIT.z0, Math.min(LIMIT.z1, player.z));
+    settle();
   }
 
   /* ------------------------------------------------------------------ loop */
@@ -664,5 +751,10 @@ if (renderer) {
   requestAnimationFrame(frame);
   setTimeout(() => document.body.classList.add('ready'), 80);
 
-  window.__visit = { player, STATIONS, openCard, closeCard, camera, renderer, scene };
+  window.__visit = {
+    player, STATIONS, openCard, closeCard, camera, renderer, scene,
+    colliders, R, inside: blocked, escapes: () => escapes,
+    focus: () => (focused ? focused.st.id : null),
+    open: () => openId
+  };
 }
